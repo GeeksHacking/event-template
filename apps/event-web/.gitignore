@@ -11,3 +11,5 @@ ONBOARDING.md
 worker/worker-configuration.d.ts
 .dev.vars*
 dist-starter/
+
+/src/routeTree.gen.ts

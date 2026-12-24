@@ -9,3 +9,4 @@ coverage/
 .tanstack/
 .DS_Store
 *.log
+/deploy/worker.json

@@ -16,6 +16,14 @@ database. Set `DATABASE_URL` to the event's runtime login in your shell or
 `apps/event-service/.env`. Start each app with `pnpm --dir apps/event-service dev`
 and `pnpm --dir apps/event-web dev` in separate terminals.
 
+The migration creates empty tables. You can build and run smoke tests immediately.
+Development login returns 404 for unknown users. To create the first participant,
+register the event and its screens with a test GeekyKey instance. Set `EVENT_ID`,
+`GEEKYKEY_PUBLIC_URL` and the matching `EVENT_SERVICE_KEY` on the service.
+Set `VITE_GEEKYKEY_PUBLIC_URL` to the same public origin for the screens.
+Complete a GeekyKey sign-in through the event screens to create the local user.
+Keep `DEV_AUTH_ENABLED` off outside local development.
+
 ## Check a blank event
 
 With the pnpm store populated, run these commands in a disposable copy.
