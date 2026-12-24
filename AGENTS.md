@@ -1,6 +1,14 @@
 # Working on an event
 
-Read [README.md](README.md) and [deploy/README.md](deploy/README.md). Run the fresh-copy checks in order. Use a disposable database for migration tests. Never commit credentials or production participant data.
+Read [README.md](README.md) and [deploy/README.md](deploy/README.md).
+From the repository root, run `node scripts/setup.mjs demo_26` with Node 24,
+substituting the agreed event ID if known. Keep existing local settings private
+and intact. Run the [fresh-copy checks](README.md#check-a-fresh-copy) in order
+with pnpm 12.10.0, then [verify the local apps](README.md#verify-the-local-apps).
+Stop the servers after verification. Local checks require no registration,
+provider access or migration.
+
+Use a disposable database for migration tests. Never commit credentials or production participant data.
 
 Keep reusable fixes separate from event customisations. Include a regression test. Keep branding, venue data, sponsor assets and questions in the event.
 
