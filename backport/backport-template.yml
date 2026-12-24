@@ -1,0 +1,115 @@
+name: Propose an event template fix
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+
+permissions:
+  pull-requests: read
+
+jobs:
+  backport:
+    if: >-
+      vars.ENABLE_TEMPLATE_BACKPORT == 'true' &&
+      github.repository_owner == 'GeeksHacking' &&
+      github.repository != 'GeeksHacking/event-template' &&
+      github.event.repository.visibility == 'public' &&
+      github.event.pull_request.merged &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      contains(github.event.pull_request.labels.*.name, 'backport-template')
+    environment: template-backport
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    concurrency: template-backport-${{ github.event.pull_request.number }}
+    steps:
+      - name: Download the reviewed diff without checking out event code
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          endpoint="repos/$GITHUB_REPOSITORY/pulls/$PR"
+          gh api "$endpoint" --jq .changed_files > "$RUNNER_TEMP/count"
+          gh api "$endpoint/files?per_page=100" > "$RUNNER_TEMP/files.json"
+          gh api "$endpoint" -H 'Accept: application/vnd.github.diff' > "$RUNNER_TEMP/change.diff"
+      - name: Fetch public template main without write credentials
+        run: git clone --depth=1 --branch main https://github.com/GeeksHacking/event-template.git .
+      - name: Validate and stage the complete patch
+        id: gate
+        run: |
+          python3 - <<'PY'
+          import json, os, re, subprocess
+          from pathlib import Path
+
+          temp = Path(os.environ["RUNNER_TEMP"])
+          files = json.loads((temp / "files.json").read_text())
+          if not files or len(files) != int((temp / "count").read_text()):
+              raise SystemExit("Empty or incomplete file list. Port manually.")
+
+          source = re.compile(
+              r"apps/event-(?:web/src/(?:api|components/ui|lib)|service/src/(?:event|lib))/"
+              r"(?:[a-z0-9_-]+/)*[a-z0-9_-]+(?:\.test)?\.(?:ts|tsx|css)"
+          )
+          custom = re.compile(
+              r"(?:^|[/_-])(?:starter|profiles?|themes?|assets?|logos?|branding|venues?|maps?|"
+              r"questions?|answers?|challenges?|sponsors?|catalogues?|event-modules|event-settings|"
+              r"module-settings|organizer-text)(?:[./_-]|$)"
+          )
+          expected = {}
+          for entry in files:
+              path = entry["filename"]
+              added = entry["status"] == "added"
+              if (not source.fullmatch(path) or custom.search(path)
+                      or entry["status"] not in ("modified", "added")
+                      or (added and not path.endswith((".test.ts", ".test.tsx")))):
+                  raise SystemExit("Only shared source edits and new tests qualify. Port manually.")
+              expected[path] = (added, entry["additions"], entry["deletions"])
+          if len(expected) != len(files):
+              raise SystemExit("Duplicate file in manifest.")
+
+          subprocess.run(["git", "apply", "--cached", "--whitespace=nowarn", temp / "change.diff"],
+                         check=True, stderr=subprocess.DEVNULL)
+          def diff(option):
+              return subprocess.check_output(
+                  ["git", "diff", "--cached", "--no-renames", option, "-z"]
+              ).split(b"\0")[:-1]
+
+          rows = diff("--raw")
+          if len(rows) != 2 * len(files):
+              raise SystemExit("Incomplete patch or rename.")
+          for meta, name in zip(rows[::2], rows[1::2]):
+              added, _, _ = expected[name.decode()]
+              modes = b":000000 100644 " if added else b":100644 100644 "
+              if not meta.startswith(modes):
+                  raise SystemExit("Only regular non-executable files qualify.")
+          for row in diff("--numstat"):
+              plus, minus, name = row.split(b"\t", 2)
+              _, additions, deletions = expected[name.decode()]
+              if (plus, minus) != (str(additions).encode(), str(deletions).encode()):
+                  raise SystemExit("Binary or incomplete patch.")
+          PY
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e
+        id: app
+        with:
+          client-id: ${{ vars.BACKPORT_CLIENT_ID }}
+          private-key: ${{ secrets.BACKPORT_PRIVATE_KEY }}
+          owner: GeeksHacking
+          repositories: event-template
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Open one draft per event PR
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          target=GeeksHacking/event-template
+          branch="backport/${GITHUB_REPOSITORY#*/}-$PR"
+          existing=$(gh pr list -R "$target" --state all --head "$branch" --json number --jq 'length')
+          if [ "$existing" != 0 ]; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          title="chore(infra): backport $GITHUB_REPOSITORY#$PR"
+          git commit -m "$title"
+          git -c credential.helper='!gh auth git-credential' push \
+            --force-with-lease="refs/heads/$branch:" origin "HEAD:refs/heads/$branch"
+          gh pr create -R "$target" --draft --base main --head "$branch" --title "$title" \
+            --body "Source https://github.com/$GITHUB_REPOSITORY/pull/$PR. Review for event-specific content, check regression tests and update the title before merging."
