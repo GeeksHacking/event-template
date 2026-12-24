@@ -1,0 +1,66 @@
+import { CaretDown, SignOut, UserCircle } from "@phosphor-icons/react";
+
+import type { User } from "@/api/types";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+
+interface AccountMenuProps {
+  user: User;
+  onSignOut: () => void;
+}
+
+function initialsOf(name: string | null): string {
+  if (!name) return "";
+  const parts = name.trim().split(/\s+/);
+  const first = parts[0]?.[0] ?? "";
+  const last = parts.length > 1 ? (parts[parts.length - 1]?.[0] ?? "") : "";
+  return (first + last).toUpperCase();
+}
+
+export function AccountMenu({ user, onSignOut }: AccountMenuProps) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        {/*
+          A display name can be 30 characters (agreement 8.7), and both callers put this button in
+          a row with less room than a long name asks for. The button gives way first: min-w-0 here
+          and on each flex parent, then the name truncates. The dropdown below has the whole name.
+        */}
+        <Button variant="ghost" className="min-w-0 max-w-48 gap-2 px-2" aria-label="Account menu">
+          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-secondary font-mono text-xs font-semibold text-secondary-foreground">
+            {initialsOf(user.display_name) || <UserCircle aria-hidden />}
+          </span>
+          <span className="hidden min-w-0 truncate text-sm sm:block">
+            {user.display_name ?? "Participant"}
+          </span>
+          <CaretDown className="hidden sm:inline" aria-hidden />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-64 max-w-[calc(100vw-2rem)]">
+        <DropdownMenuLabel className="font-normal">
+          {/* FRO-64. Agreement 8.7 allows 30 characters in any script, and some scripts do not
+              put spaces in a name, so the label wraps rather than running past the menu. */}
+          <p className="text-xs text-muted-foreground">Signed in as</p>
+          <p className="text-sm font-medium [overflow-wrap:anywhere]">
+            {user.display_name ?? "Participant"}
+          </p>
+          <p className="text-xs text-muted-foreground">
+            {user.role === "organizer" ? "Organiser" : "Participant"}
+          </p>
+        </DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem className="min-h-11" onSelect={onSignOut}>
+          <SignOut aria-hidden />
+          Sign out
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}

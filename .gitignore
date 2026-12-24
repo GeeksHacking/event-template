@@ -1,0 +1,12 @@
+node_modules/
+dist/
+dist-starter/
+coverage/
+.env
+.env.*
+.dev.vars*
+.wrangler/
+.tanstack/
+.DS_Store
+*.log
+/deploy/worker.json

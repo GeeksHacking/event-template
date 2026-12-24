@@ -1,0 +1,39 @@
+{
+  "name": "@geekykey/event-service",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch scripts/dev-server.ts",
+    "typecheck": "tsc",
+    "test": "vitest run",
+    "lint": "oxlint --deny-warnings",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "node scripts/migrate.ts",
+    "check:baseline": "node scripts/check-starter.ts",
+    "build": "rolldown src/starter.ts --platform node --format cjs --file dist/starter.cjs",
+    "build:starter": "rolldown src/starter.ts --platform node --format cjs --file dist/starter.cjs"
+  },
+  "dependencies": {
+    "@geekshacking/handoff": "file:../../vendor/geekshacking-handoff-0.1.1.tgz",
+    "@geekshacking/login-link": "file:../../vendor/geekshacking-login-link-0.1.0.tgz",
+    "@hono/node-server": "^2.1.6",
+    "@hono/zod-validator": "^0.9.1",
+    "drizzle-orm": "^0.45.4",
+    "hono": "^4.13.16",
+    "mysql2": "^3.25.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "@vitest/coverage-v8": "5.0.5",
+    "drizzle-kit": "^0.31.11",
+    "oxfmt": "0.73.0",
+    "oxlint": "1.87.0",
+    "rolldown": "1.2.14",
+    "typescript": "~6.0.3",
+    "vitest": "^5.0.5"
+  }
+}
