@@ -1,0 +1,121 @@
+name: Event release
+run-name: ${{ inputs.phase }} · ${{ inputs.target }} · ${{ github.sha }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Protected environment
+        required: true
+        type: choice
+        options: [staging, production]
+      phase:
+        description: Publish image, migrate before Pulumi, or deploy screens after Pulumi
+        required: true
+        type: choice
+        options: [publish, migrate, screens]
+      stack:
+        description: Confirm the exact stack name
+        required: true
+        type: string
+      release:
+        description: Reviewed catalog release JSON (required for migrate and screens)
+        type: string
+
+permissions: {}
+
+jobs:
+  review:
+    if: >-
+      github.repository != 'GeeksHacking/event-template' &&
+      !github.event.repository.fork &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      (inputs.target == 'staging' || inputs.target == 'production') &&
+      vars.EVENT_RELEASE_REPOSITORY == format('{0}/{1}', github.repository_owner_id, github.repository_id)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Show requested public pins before approval
+        env:
+          STACK: ${{ inputs.stack }}
+          TARGET: ${{ inputs.target }}
+          PHASE: ${{ inputs.phase }}
+          RELEASE: ${{ inputs.release }}
+        run: |
+          [[ "$STACK" =~ ^ev-[a-z][a-z0-9-]{0,11}-(stg|prod)$ ]]
+          [[ "$PHASE" =~ ^(publish|migrate|screens)$ ]]
+          echo "$PHASE $STACK ($TARGET) at $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$PHASE" == publish ]]; then
+            test -z "$RELEASE"
+          else
+            jq -es 'length == 1 and (.[0] |
+              (.digest | test("^sha256:[a-f0-9]{64}$")) and
+              ([.app_version, .migration_version] | all(type == "number" and . > 0 and . == floor)))' <<< "$RELEASE"
+            jq -r '"    digest=\(.digest) app=\(.app_version) migration=\(.migration_version)"' \
+              <<< "$RELEASE" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  release:
+    needs: review
+    environment: ${{ inputs.target }}
+    concurrency:
+      group: event-release-${{ inputs.target }}
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TARGET: ${{ inputs.target }}
+      PHASE: ${{ inputs.phase }}
+      CONFIRM_STACK: ${{ inputs.stack }}
+      RELEASE: ${{ inputs.release }}
+      EVENT_STACK: ${{ vars.EVENT_STACK }}
+      HANDOFF: ${{ vars.EVENT_HANDOFF }}
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Validate public handoff and pins
+        id: plan
+        run: node deploy/release.mjs plan
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - run: pnpm install --frozen-lockfile
+      - if: inputs.phase == 'publish'
+        env:
+          IMAGE_TAG: ${{ steps.plan.outputs.tag }}
+        run: bash deploy/build-image.sh "$IMAGE_TAG"
+      - if: inputs.phase == 'screens'
+        run: |
+          node deploy/web.mjs <<< "$HANDOFF"
+          pnpm --dir apps/event-web exec wrangler deploy --dry-run --config ../../deploy/worker.json
+      - name: Refuse stale dispatches
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        id: google
+        with:
+          workload_identity_provider: ${{ steps.plan.outputs.provider }}
+          service_account: ${{ steps.plan.outputs.deployer }}
+          token_format: access_token
+          access_token_lifetime: 600s
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Push image, migrate or verify Cloud Run
+        env:
+          GOOGLE_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
+        run: node deploy/release.mjs execute
+      - name: Publish verified screens
+        if: inputs.phase == 'screens'
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          test -n "$CLOUDFLARE_ACCOUNT_ID" && test -n "$CLOUDFLARE_API_TOKEN" || exit 1
+          pnpm --dir apps/event-web exec wrangler deploy --config ../../deploy/worker.json

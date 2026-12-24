@@ -43,7 +43,7 @@ for (const path of ["owners", "token-kinds/lookup"]) {
   assert.equal(res.status, 404);
 }
 JS
-node --test deploy/web.test.mjs
+node --test deploy/*.test.mjs
 VITE_API_BASE_URL=https://wrong.example.org node deploy/web.mjs < deploy/handoff.example.json
 grep -rFq 'https://key.example.org' apps/event-web/dist-starter
 if grep -rFq 'https://wrong.example.org' apps/event-web/dist-starter; then exit 1; fi
