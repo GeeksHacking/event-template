@@ -41,6 +41,8 @@ class Backport(unittest.TestCase):
         git("-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "base")
 
     def stage(self, changes, *, count=None, conflict=False, status=None):
+        # Each case starts from the temporary template, even after a conflict.
+        git("reset", "--hard", "HEAD")
         manifest = []
         for name, data in changes.items():
             path = Path(name)
