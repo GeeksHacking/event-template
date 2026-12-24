@@ -2,9 +2,9 @@ import { readFileSync, writeFileSync } from "node:fs";
 
 const [id, ...extra] = process.argv.slice(2);
 // Match GeekyKey infra/event/catalog.py, including the stack name length limit.
-if (!id || extra.length || !/^[a-z][a-z0-9_]{0,11}$/.test(id)) {
+if (!id || id === "showcase" || extra.length || !/^[a-z][a-z0-9_]{0,11}$/.test(id)) {
   console.error("Usage: node scripts/setup.mjs <event_id>");
-  console.error("Use 1–12 lowercase letters, digits or underscores, starting with a letter.");
+  console.error("Use 1 to 12 lowercase letters, digits or underscores, starting with a letter. The ID showcase is reserved.");
   process.exit(1);
 }
 

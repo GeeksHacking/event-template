@@ -35,6 +35,7 @@ test("rejects invalid Pulumi IDs before creating files", (t) => {
     ["_a"],
     ["A"],
     ["a-b"],
+    ["showcase"],
     ["a\n"],
     ["abcdefghijklm"],
     ["a", "b"],

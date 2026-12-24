@@ -8,10 +8,10 @@ Generate a repository from this template, clone your copy and open its root.
 Use Node 24 and pnpm 12.10.0. No database, Docker or GeekyKey account is
 needed for the first checks.
 
-Pick a local event ID such as `demo_26`. Pulumi requires 1–12 characters,
+Pick a local event ID such as `demo_26`. Pulumi requires 1 to 12 characters,
 starting with a lowercase ASCII letter and continuing with lowercase letters,
 digits or underscores. The corresponding stacks would be `ev-demo-26-stg`
-and `ev-demo-26-prod`. Reserve the ID with the shared owner before release.
+and `ev-demo-26-prod`. The ID `showcase` is reserved. Confirm the ID with the shared owner before release.
 
 ```sh
 node scripts/setup.mjs demo_26
@@ -49,7 +49,7 @@ Run `pnpm --dir apps/event-service dev` and `pnpm --dir apps/event-web dev`
 in separate terminals. Open [the screens](http://localhost:5173/) and run
 `curl -fsS http://localhost:5173/api/health`. Expect `"status":"ok"`.
 This checks Vite's proxy to the API on port 8001. Data-backed screens need
-a database and the example Portal link is a placeholder.
+a database and the example GeekyKey link is a placeholder.
 
 1. For persistence, follow the [local database instructions](deploy/README.md#local-development)
    with a fresh disposable TiDB database. Give only the migration command
@@ -57,7 +57,7 @@ a database and the example Portal link is a placeholder.
 2. For the first participant, ask the GeekyKey test owner to register the event
    ID, API and screen origins and coordinate the matching `EVENT_SERVICE_KEY`
    privately. Set it with `EVENT_ID` and `GEEKYKEY_PUBLIC_URL` on the service.
-   Match `VITE_GEEKYKEY_PUBLIC_URL` to that Portal origin in `apps/event-web/.env`.
+   Match `VITE_GEEKYKEY_PUBLIC_URL` to the GeekyKey public origin in `apps/event-web/.env`.
    Restart both apps and sign in through the screens. Development login only
    works for existing users. Station traffic also requires coordination with
    the shared owner.
