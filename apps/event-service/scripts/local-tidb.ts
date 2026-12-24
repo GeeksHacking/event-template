@@ -1,0 +1,1 @@
+export const LOCAL_ROOT = { host: "127.0.0.1", port: 4000, user: "root" };

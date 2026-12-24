@@ -1,0 +1,305 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+/* Dark mode follows the .dark class on <html>, set by the script in index.html. */
+@custom-variant dark (&:is(.dark *));
+
+/*
+  Design tokens. shadcn convention: HSL channels without the hsl() wrapper.
+  The GeeksHacking branding kit's greys, one accent, three status colours. Both themes here.
+
+  The accent is the kit's yellow, #FFF200 (57 100% 50%). It is a fill colour: buttons,
+  tiles, glyph blocks, the current nav item, always with #1C1B1B text on it (14.7:1). Two
+  rules make it work on light:
+  - --primary-edge: a #1C1B1B 1px edge on yellow fills, because yellow on the #F5F5F5 page
+    is 1.07:1. The kit outlines its own components the same way. On dark the edge equals
+    the fill, so it disappears.
+  - --primary-text: what links, icons, and active labels use. Yellow on dark, #706B00 on
+    light (5.1:1 on the background). Never yellow text on a light surface.
+
+  The kit has no dark theme and no secondary text colour that passes on light. Both are
+  derived from its darkest colours below, with the contrast each one reaches.
+*/
+
+/*
+  Tailwind 4 has no config file. This block turns the tokens below into utilities:
+  --color-primary-text gives text-primary-text, --radius-md gives rounded-md, and so on.
+  `inline` makes each utility use the var() itself, so the .dark values still apply.
+*/
+@theme inline {
+  --font-sans: "Open Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-border: hsl(var(--border));
+  --color-input: hsl(var(--input));
+  --color-ring: hsl(var(--ring));
+  --color-background: hsl(var(--background));
+  --color-foreground: hsl(var(--foreground));
+  --color-primary: hsl(var(--primary));
+  --color-primary-foreground: hsl(var(--primary-foreground));
+  /* For text and icons in the accent colour. Same as the fill on dark, darkened on light. */
+  --color-primary-text: hsl(var(--primary-text));
+  /* 1px edge for accent fills. Charcoal on light, invisible on dark. */
+  --color-primary-edge: hsl(var(--primary-edge));
+  --color-secondary: hsl(var(--secondary));
+  --color-secondary-foreground: hsl(var(--secondary-foreground));
+  --color-destructive: hsl(var(--destructive));
+  --color-destructive-foreground: hsl(var(--destructive-foreground));
+  --color-destructive-text: hsl(var(--destructive-text));
+  --color-muted: hsl(var(--muted));
+  --color-muted-foreground: hsl(var(--muted-foreground));
+  --color-accent: hsl(var(--accent));
+  --color-accent-foreground: hsl(var(--accent-foreground));
+  --color-popover: hsl(var(--popover));
+  --color-popover-foreground: hsl(var(--popover-foreground));
+  --color-card: hsl(var(--card));
+  --color-card-foreground: hsl(var(--card-foreground));
+  /* Tap and station status. Always paired with an icon and text, never colour alone. */
+  --color-status-accepted: hsl(var(--status-accepted));
+  --color-status-cooldown: hsl(var(--status-cooldown));
+  --color-status-unknown: hsl(var(--status-unknown));
+
+  /* The kit's 0.5px letter spacing, for headings and the large figures. */
+  --tracking-heading: 0.5px;
+
+  /* Tailwind's small sizes are set tight for a dense desktop. These read better on a phone in
+     a dim venue, and the wrapped bios and reasons are where it shows. */
+  --text-xs--line-height: 1.4;
+  --text-sm--line-height: 1.5;
+
+  --radius-lg: var(--radius);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-sm: calc(var(--radius) - 4px);
+}
+@layer base {
+  :root {
+    /* #1C1B1B text on the #F5F5F5 page. Cards a step lighter, never pure #fff. */
+    --background: 0 0% 96%;
+    --foreground: 0 1.8% 10.8%;
+
+    --card: 0 0% 98.4%;
+    --card-foreground: 0 1.8% 10.8%;
+
+    --popover: 0 0% 98.4%;
+    --popover-foreground: 0 1.8% 10.8%;
+
+    --primary: 57 100% 50%;
+    --primary-foreground: 0 1.8% 10.8%;
+    /* #706B00: the kit's yellow darkened at its own hue, 5.1:1 on the background. */
+    --primary-text: 57 100% 22%;
+    --primary-edge: 0 1.8% 10.8%;
+
+    --secondary: 0 0% 91%;
+    --secondary-foreground: 0 1.8% 10.8%;
+
+    --muted: 0 0% 91%;
+    /* #5C5B5D, 6.2:1. The kit's grey #A09FA0 is 2.4:1 here, so a step from its #403F41. */
+    --muted-foreground: 270 1% 36%;
+
+    /* Hover and selected rows take the kit's palest yellow, #FFFCC2. */
+    --accent: 57 100% 88%;
+    --accent-foreground: 0 1.8% 10.8%;
+
+    --destructive: 0 70% 42%;
+    --destructive-foreground: 0 0% 98%;
+    --destructive-text: 0 70% 42%;
+
+    /* Dividers and card edges in #CFCFCF; controls outlined in #403F41 (9.6:1). */
+    --border: 0 0% 81%;
+    --input: 270 1.6% 25.1%;
+    --ring: 57 100% 22%;
+
+    --status-accepted: 152 62% 30%;
+    --status-cooldown: 22 88% 36%;
+    --status-unknown: 0 68% 44%;
+
+    /* The kit's 12px corner on cards and inputs, so buttons and badges get 10px. */
+    --radius: 0.75rem;
+  }
+
+  .dark {
+    /* Built from the kit's darkest colours: #0A060F page, #1C1B1B cards. */
+    --background: 267 43% 4%;
+    --foreground: 0 0% 96%;
+
+    --card: 0 1.8% 10.8%;
+    --card-foreground: 0 0% 96%;
+
+    --popover: 0 1.8% 10.8%;
+    --popover-foreground: 0 0% 96%;
+
+    --primary: 57 100% 50%;
+    --primary-foreground: 0 1.8% 10.8%;
+    --primary-text: 57 100% 50%;
+    --primary-edge: 57 100% 50%;
+
+    --secondary: 270 2% 16%;
+    --secondary-foreground: 0 0% 96%;
+
+    --muted: 270 2% 16%;
+    /* The kit's #A09FA0 passes on dark: 6.5:1 on the cards. */
+    --muted-foreground: 300 0.5% 62.5%;
+
+    --accent: 270 2% 16%;
+    --accent-foreground: 0 0% 96%;
+
+    --destructive: 0 66% 58%;
+    --destructive-foreground: 240 10% 6%;
+    --destructive-text: 0 66% 62%;
+
+    /* #403F41 for edges; the kit's #29282A disappears against the cards. */
+    --border: 270 1.6% 25.1%;
+    /* #6B6A6C, 3.2:1 on the cards: the 3:1 minimum for a control's outline. */
+    --input: 270 1% 42%;
+    --ring: 57 100% 50%;
+
+    --status-accepted: 152 56% 54%;
+    --status-cooldown: 24 92% 62%;
+    --status-unknown: 0 78% 64%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  html {
+    color-scheme: light;
+  }
+  html.dark {
+    color-scheme: dark;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+  }
+  /* No one word left alone on the last line of a sentence. */
+  p {
+    text-wrap: pretty;
+  }
+  /* Tailwind 4 gives buttons the default arrow cursor. Keep the pointer, as in Tailwind 3. */
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+  /* Numbers line up in tables and totals. */
+  .font-mono {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/*
+  The event theme (FRO-77): thin borders, corner brackets, monospace labels and a
+  faint grid. The look supplies colour, type and decoration only, and no animation moves any
+  of it, so another look can replace these utilities and the Event screens' CornerBrackets
+  without changing an animation.
+*/
+
+/* A faint square grid behind a page, in the border colour, so it follows the theme. */
+@utility bg-look-grid {
+  background-image:
+    linear-gradient(hsl(var(--border) / 0.3) 1px, transparent 1px),
+    linear-gradient(90deg, hsl(var(--border) / 0.3) 1px, transparent 1px);
+  background-size: 2rem 2rem;
+  background-position: -1px -1px;
+}
+
+/* A small label in capitals and mono, for captions such as "Points" or "Updated". */
+@utility look-label {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: var(--text-xs--line-height);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+/*
+  The type scale. Every heading in the app is one of these four, so a title looks the same on
+  every screen, and docs/design-direction.md says which goes where. Body text is text-sm, and
+  small print and timestamps are text-xs. The look's captions are look-label, above.
+*/
+
+/* A screen's h1. */
+@utility type-title {
+  @apply text-2xl font-semibold tracking-heading text-balance;
+  line-height: 1.25;
+}
+
+/* The one line a bracketed card exists to say: "60% match!", or the group's name. */
+@utility type-lead {
+  @apply text-xl font-semibold tracking-heading;
+  line-height: 1.3;
+}
+
+/* A section of a screen, and a dialog's title. */
+@utility type-section {
+  @apply text-lg font-semibold tracking-heading;
+  line-height: 1.35;
+}
+
+/* What a row or a small panel is about: a person, a station, a group. */
+@utility type-item {
+  @apply text-base font-semibold;
+  line-height: 1.4;
+}
+
+/*
+  What a poll changed, on a phone. A screen marks the element with data-changed, and
+  phone-change:animate-in plays tw-animate-css's short enter animation on it, under 1024 px
+  and only when the device hasn't asked for reduced motion. Wider screens play GSAP instead.
+*/
+@custom-variant phone-change {
+  @media (width < 64rem) and (prefers-reduced-motion: no-preference) {
+    &[data-changed] {
+      @slot;
+    }
+  }
+}
+
+/*
+  The avatar in the Event screens (FRO-105): confetti once every piece is on, which
+  sets --drift on each bit, the flat avatar's one turn then, and the memory card's sway while
+  nobody tilts it. Here too because this file is the same in both apps.
+*/
+@keyframes avatar-confetti {
+  from {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+    opacity: 1;
+  }
+  to {
+    transform: translate3d(var(--drift, 0), 28rem, 0) rotate(540deg);
+    opacity: 0;
+  }
+}
+
+@keyframes avatar-spin {
+  to {
+    transform: rotateY(360deg);
+  }
+}
+
+@keyframes avatar-sway {
+  0%,
+  100% {
+    transform: rotateX(4deg) rotateY(-14deg);
+  }
+  50% {
+    transform: rotateX(-2deg) rotateY(14deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@media (width >= 48rem) {
+  html {
+    scroll-padding-top: 8rem;
+  }
+}
