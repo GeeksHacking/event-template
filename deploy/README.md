@@ -61,7 +61,7 @@ Keep credentials out of build inputs and the web handoff.
 
 ## Prepare the screens
 
-Use the released stack's public `handoff` object as JSON on standard input.
+Use the released stack's private `handoff` object as JSON on standard input.
 The bootstrap output lacks the web settings. The example contains the
 minimum fields for a local review.
 
@@ -118,7 +118,9 @@ traffic or updates the shared registration.
    Expect two accounts, a repository, two empty secrets, five grants and
    no Run service. Set each release environment's `EVENT_STACK` to its exact stack
    name and environment **secret** `EVENT_HANDOFF` to the JSON object from
-   `pulumi stack output handoff --json` in that stack. Use the complete output,
+   `pulumi stack output handoff --json --show-secrets` in that stack. Pipe it
+   directly into the environment secret from the private operator session.
+   Keep it out of logs and shell history. Use the complete output,
    never a state export or the abbreviated local example. Check project,
    region, provider and resource names independently against the catalog.
 5. Create the indicated empty TiDB database and separate runtime DML and
@@ -156,7 +158,7 @@ before separately authorizing production.
 
 Hold one operator release lock per stack across **all** steps. GitHub concurrency
 serializes individual jobs only. Freeze main for the sequence, record the
-reviewed green commit and save the current catalog pins, public handoff,
+reviewed green commit and save the current catalog pins, private handoff,
 Worker version, domain settings and backup reference. At each dispatch select
 main, target environment, phase and exact stack name. Review the dispatch
 inputs and SHA before approving each job. If main advances or the image tag
@@ -277,9 +279,10 @@ for those operations. If unavailable, keep the operation blocked.
 
 Pause releases and drain affected traffic if needed. Restore the previous
 compatible Worker version and assets through Cloudflare and check domain
-settings separately. Have the operator preview and apply the prior catalog
-digest and still-valid secret pins through Pulumi, refresh the public handoff
-and verify health and proxy routing. Coordinate both key copies if rotating.
+settings separately. The current Pulumi verifier blocks rollback to prior pins.
+Keep traffic paused until the operator approves a recovery procedure or
+ships a forward repair. Refresh the private handoff after recovery and
+verify health and proxy routing. Coordinate both key copies if rotating.
 Keep migrations backward-compatible. Never reverse DDL automatically. For an
 incompatible change, keep traffic stopped and agree on a forward repair or
 a separately approved database restore. For a first release with no previous
