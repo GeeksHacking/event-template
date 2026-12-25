@@ -1,12 +1,24 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import test from "node:test";
 import example from "./handoff.example.json" with { type: "json" };
 import { execute, plan } from "./release.mjs";
 
 const sha = "b".repeat(40);
-const pins = { digest: "sha256:" + "a".repeat(64), app_version: 2, migration_version: 3 };
+const pins = {
+  project: "example-events",
+  region: "asia-southeast1",
+  stack: example.SERVICE,
+  commit: sha,
+  nonce: "a".repeat(64),
+  digest: "sha256:" + "a".repeat(64),
+  app_version: 2,
+  migration_version: 3,
+};
 const h = {
   ...example,
+  RELEASE_COMMIT: sha,
+  IMAGE_DIGEST: pins.digest,
   PROJECT_ID: "example-events",
   REGION: "asia-southeast1",
   DEPLOYER: "ev-hill-top-stg-deployer@example-events.iam.gserviceaccount.com",
@@ -20,6 +32,10 @@ const h = {
   SECRETS: "APP_SECRETS=ev-hill-top-stg-app-secrets:2",
   MIGRATION_SECRET: "ev-hill-top-stg-migration-database-url:3",
 };
+function privatePlan(value) {
+  const RELEASE = JSON.stringify(value);
+  return { RELEASE, PLAN_HASH: createHash("sha256").update(RELEASE).digest("hex") };
+}
 const env = {
   PHASE: "screens",
   TARGET: "staging",
@@ -27,7 +43,7 @@ const env = {
   CONFIRM_STACK: h.SERVICE,
   GITHUB_SHA: sha,
   HANDOFF: JSON.stringify(h),
-  RELEASE: JSON.stringify(pins),
+  ...privatePlan(pins),
 };
 const pkg =
   "projects/example-events/locations/asia-southeast1/repositories/ev-hill-top-stg/packages/event-service";
@@ -43,9 +59,14 @@ test("reject cross-stack handoffs, unsafe pins and bootstrap screens", () => {
     { CONFIRM_STACK: "other" },
     { PHASE: "deploy" },
     { GITHUB_SHA: "main" },
+    { PLAN_HASH: "0".repeat(64) },
+    { HANDOFF: JSON.stringify({ ...h, RELEASE_COMMIT: "c".repeat(40) }) },
+    { HANDOFF: JSON.stringify({ ...h, IMAGE_DIGEST: "sha256:" + "d".repeat(64) }) },
   ])
     assert.throws(() => plan({ ...env, ...change }));
   for (const key of [
+    "RELEASE_COMMIT",
+    "IMAGE_DIGEST",
     "DEPLOYER",
     "IMAGE",
     "WORKLOAD_IDENTITY_PROVIDER",
@@ -60,12 +81,17 @@ test("reject cross-stack handoffs, unsafe pins and bootstrap screens", () => {
     assert.throws(() => plan({ ...env, HANDOFF: JSON.stringify({ ...h, [key]: undefined }) }));
   }
   for (const change of [
+    { project: "other" },
+    { region: "other" },
+    { stack: "other" },
+    { commit: "c".repeat(40) },
+    { nonce: "abc" },
     { digest: "latest" },
     { migration_version: 0 },
     { app_version: "2" },
     { app_version: 3 },
   ])
-    assert.throws(() => plan({ ...env, RELEASE: JSON.stringify({ ...pins, ...change }) }));
+    assert.throws(() => plan({ ...env, ...privatePlan({ ...pins, ...change }) }));
 });
 
 test("publish bootstrap image by commit and report registry digest", async () => {
@@ -96,7 +122,12 @@ test("verify tag before secret access and isolate the pinned migration login", a
   const p = plan({
     ...env,
     PHASE: "migrate",
-    HANDOFF: JSON.stringify({ ...h, MIGRATION_SECRET: undefined }),
+    HANDOFF: JSON.stringify({
+      ...h,
+      MIGRATION_SECRET: undefined,
+      RELEASE_COMMIT: undefined,
+      IMAGE_DIGEST: undefined,
+    }),
   });
   await assert.rejects(
     execute(p, unexpected, (url) => {

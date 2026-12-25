@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { appendFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -49,7 +50,21 @@ export function plan(env) {
     requireValue(!env.RELEASE, "Publish before choosing release pins");
     return { h, phase, tag };
   }
+  requireValue(
+    createHash("sha256").update(env.RELEASE).digest("hex") === env.PLAN_HASH,
+    "Release plan changed since dispatch",
+  );
   const pins = JSON.parse(env.RELEASE);
+  requireValue(
+    JSON.stringify(pins) === env.RELEASE &&
+      pins.commit === env.GITHUB_SHA &&
+      pins.project === project &&
+      pins.region === region &&
+      pins.stack === stack &&
+      typeof pins.nonce === "string" &&
+      /^[a-f0-9]{64}$/.test(pins.nonce),
+    "Wrong plan scope, commit or nonce",
+  );
   requireValue(
     typeof pins.digest === "string" &&
       /^sha256:[a-f0-9]{64}$/.test(pins.digest) &&
@@ -59,7 +74,9 @@ export function plan(env) {
   if (phase === "screens") {
     workerConfig(h);
     requireValue(
-      h.SECRETS === "APP_SECRETS=" + h.APP_SECRET_ID + ":" + pins.app_version &&
+      h.RELEASE_COMMIT === pins.commit &&
+        h.IMAGE_DIGEST === pins.digest &&
+        h.SECRETS === "APP_SECRETS=" + h.APP_SECRET_ID + ":" + pins.app_version &&
         h.MIGRATION_SECRET === h.MIGRATION_SECRET_ID + ":" + pins.migration_version,
       "Released handoff does not match reviewed versions",
     );
@@ -170,7 +187,14 @@ export async function execute({ h, phase, tag, pins }, run = command, request = 
 }
 
 if (import.meta.main) {
-  const p = plan(process.env);
+  let p;
+  try {
+    p = plan(process.env);
+  } catch {
+    // JSON parse errors can include excerpts from the private plan.
+    console.error("Invalid handoff, plan hash or release pins");
+    process.exit(1);
+  }
   if (process.argv[2] === "plan") {
     appendFileSync(
       process.env.GITHUB_OUTPUT,
@@ -183,9 +207,8 @@ if (import.meta.main) {
         "\n",
     );
   } else if (process.argv[2] === "execute" && process.env.GOOGLE_ACCESS_TOKEN) {
-    let result;
     try {
-      result = await execute(p);
+      await execute(p);
     } catch (error) {
       // Child errors and URL parse errors can carry secret material.
       console.error(
@@ -197,10 +220,6 @@ if (import.meta.main) {
       );
       process.exit(1);
     }
-    appendFileSync(
-      process.env.GITHUB_STEP_SUMMARY,
-      [p.phase, process.env.GITHUB_SHA, result].join(" ") + "\n",
-    );
   } else {
     throw new Error("Expected plan or authenticated execute");
   }

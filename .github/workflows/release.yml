@@ -19,7 +19,7 @@ on:
         required: true
         type: string
       release:
-        description: Reviewed catalog release JSON (required for migrate and screens)
+        description: SHA256 of private release plan (required for migrate and screens)
         type: string
 
 permissions: {}
@@ -30,33 +30,34 @@ jobs:
       github.repository != 'GeeksHacking/event-template' &&
       !github.event.repository.fork &&
       github.ref == 'refs/heads/main' && github.ref_protected &&
+      github.event_name == 'workflow_dispatch' && github.run_attempt == '1' &&
+      github.workflow_sha == github.sha &&
+      github.workflow_ref == format('{0}/.github/workflows/release.yml@refs/heads/main', github.repository) &&
       (inputs.target == 'staging' || inputs.target == 'production') &&
       vars.EVENT_RELEASE_REPOSITORY == format('{0}/{1}', github.repository_owner_id, github.repository_id)
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
-      - name: Show requested public pins before approval
+      - name: Check dispatch before approval
         env:
           STACK: ${{ inputs.stack }}
           TARGET: ${{ inputs.target }}
           PHASE: ${{ inputs.phase }}
-          RELEASE: ${{ inputs.release }}
+          PLAN_HASH: ${{ inputs.release }}
         run: |
           [[ "$STACK" =~ ^ev-[a-z][a-z0-9-]{0,11}-(stg|prod)$ ]]
           [[ "$PHASE" =~ ^(publish|migrate|screens)$ ]]
           echo "$PHASE $STACK ($TARGET) at $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
           if [[ "$PHASE" == publish ]]; then
-            test -z "$RELEASE"
+            test -z "$PLAN_HASH"
           else
-            jq -es 'length == 1 and (.[0] |
-              (.digest | test("^sha256:[a-f0-9]{64}$")) and
-              ([.app_version, .migration_version] | all(type == "number" and . > 0 and . == floor)))' <<< "$RELEASE"
-            jq -r '"    digest=\(.digest) app=\(.app_version) migration=\(.migration_version)"' \
-              <<< "$RELEASE" >> "$GITHUB_STEP_SUMMARY"
+            [[ "$PLAN_HASH" =~ ^[a-f0-9]{64}$ ]]
+            echo "Plan SHA256 $PLAN_HASH" >> "$GITHUB_STEP_SUMMARY"
           fi
 
   release:
     needs: review
+    if: github.run_attempt == '1'
     environment: ${{ inputs.target }}
     concurrency:
       group: event-release-${{ inputs.target }}
@@ -70,9 +71,8 @@ jobs:
       TARGET: ${{ inputs.target }}
       PHASE: ${{ inputs.phase }}
       CONFIRM_STACK: ${{ inputs.stack }}
-      RELEASE: ${{ inputs.release }}
+      PLAN_HASH: ${{ inputs.release }}
       EVENT_STACK: ${{ vars.EVENT_STACK }}
-      HANDOFF: ${{ vars.EVENT_HANDOFF }}
       WRANGLER_SEND_METRICS: "false"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -81,8 +81,16 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
-      - name: Validate public handoff and pins
+      - name: Require the operator-selected migration dispatch
+        if: inputs.phase == 'migrate'
+        env:
+          APPROVED_RUN: ${{ secrets.EVENT_MIGRATION_RUN_ID }}
+        run: test "$APPROVED_RUN" = "$GITHUB_RUN_ID"
+      - name: Validate handoff and pins
         id: plan
+        env:
+          HANDOFF: ${{ secrets.EVENT_HANDOFF }}
+          RELEASE: ${{ inputs.phase != 'publish' && secrets.EVENT_RELEASE_PLAN || '' }}
         run: node deploy/release.mjs plan
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - run: pnpm install --frozen-lockfile
@@ -91,13 +99,15 @@ jobs:
           IMAGE_TAG: ${{ steps.plan.outputs.tag }}
         run: bash deploy/build-image.sh "$IMAGE_TAG"
       - if: inputs.phase == 'screens'
+        env:
+          HANDOFF: ${{ secrets.EVENT_HANDOFF }}
         run: |
           node deploy/web.mjs <<< "$HANDOFF"
           pnpm --dir apps/event-web exec wrangler deploy --dry-run --config ../../deploy/worker.json
       - name: Refuse stale dispatches
         env:
           GH_TOKEN: ${{ github.token }}
-        run: test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
       - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         id: google
         with:
@@ -109,6 +119,8 @@ jobs:
           export_environment_variables: false
       - name: Push image, migrate or verify Cloud Run
         env:
+          HANDOFF: ${{ secrets.EVENT_HANDOFF }}
+          RELEASE: ${{ inputs.phase != 'publish' && secrets.EVENT_RELEASE_PLAN || '' }}
           GOOGLE_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
         run: node deploy/release.mjs execute
       - name: Publish verified screens
@@ -119,3 +131,78 @@ jobs:
         run: |
           test -n "$CLOUDFLARE_ACCOUNT_ID" && test -n "$CLOUDFLARE_API_TOKEN" || exit 1
           pnpm --dir apps/event-web exec wrangler deploy --config ../../deploy/worker.json
+
+  attest:
+    needs: release
+    if: >-
+      inputs.phase == 'migrate' && needs.release.result == 'success' &&
+      github.run_attempt == '1' && github.ref_protected &&
+      github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' &&
+      github.workflow_sha == github.sha &&
+      github.workflow_ref == format('{0}/.github/workflows/release.yml@refs/heads/main', github.repository) &&
+      vars.EVENT_RELEASE_REPOSITORY == format('{0}/{1}', github.repository_owner_id, github.repository_id)
+    environment: ${{ inputs.target }}-evidence
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+      attestations: write
+    steps:
+      # No checkout, event programs, upstream files or job outputs on this runner.
+      - name: Bind the approved plan to GitHub's completed migration job
+        id: receipt
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLAN: ${{ secrets.EVENT_RELEASE_PLAN }}
+          PLAN_HASH: ${{ inputs.release }}
+          TARGET: ${{ inputs.target }}
+          STACK: ${{ inputs.stack }}
+          OWNER_ID: ${{ github.repository_owner_id }}
+          REPO_ID: ${{ github.repository_id }}
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" > jobs.json
+          python3 -I - <<'PY'
+          import datetime, hashlib, json, os, time
+          e = os.environ
+          try:
+              raw = e["PLAN"].encode()
+              if hashlib.sha256(raw).hexdigest() != e["PLAN_HASH"]:
+                  raise ValueError()
+              p = json.loads(raw)
+              if p["commit"] != e["GITHUB_SHA"] or p["stack"] != e["STACK"]:
+                  raise ValueError()
+              with open("jobs.json") as f:
+                  job, = [j for j in json.load(f)["jobs"] if j["name"] == "release"]
+              if (job["conclusion"] != "success" or job["head_sha"] != e["GITHUB_SHA"]
+                      or str(job["run_id"]) != e["GITHUB_RUN_ID"]
+                      or str(job["run_attempt"]) != e["GITHUB_RUN_ATTEMPT"]):
+                  raise ValueError()
+              completed = int(datetime.datetime.fromisoformat(job["completed_at"]).timestamp())
+              issued = int(time.time())
+              if not 0 <= issued - completed < 1800:
+                  raise ValueError()
+              claims = dict(type="geekykey.event.migration.v1", project=p["project"], region=p["region"],
+                  stack=e["STACK"], environment=e["TARGET"], owner_id=e["OWNER_ID"], repository_id=e["REPO_ID"],
+                  workflow=".github/workflows/release.yml", ref="refs/heads/main", trigger="workflow_dispatch",
+                  phase="migrate", conclusion="success", commit=e["GITHUB_SHA"], digest=p["digest"],
+                  app_version=str(p["app_version"]), migration_version=str(p["migration_version"]),
+                  nonce=p["nonce"], purpose="release", run_id=e["GITHUB_RUN_ID"], run_attempt=e["GITHUB_RUN_ATTEMPT"],
+                  completed_at=str(completed), issued_at=str(issued))
+              receipt = json.dumps(claims, sort_keys=True, separators=(",", ":")).encode("ascii")
+          except Exception:
+              raise SystemExit("Invalid or stale migration evidence") from None
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              print("digest=sha256:" + hashlib.sha256(receipt).hexdigest(), file=f)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+              print(f"Receipt times (Unix seconds) completed_at={completed} issued_at={issued}", file=f)
+          PY
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: migration-receipt.json
+          subject-digest: ${{ steps.receipt.outputs.digest }}
+          predicate-type: https://github.com/GeeksHacking/event-template/attestations/migration/v1
+          predicate: '{"version":1}'
+          create-storage-record: false
