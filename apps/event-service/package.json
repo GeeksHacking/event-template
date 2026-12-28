@@ -17,8 +17,8 @@
     "build:starter": "rolldown src/starter.ts --platform node --format cjs --file dist/starter.cjs"
   },
   "dependencies": {
-    "@geekshacking/handoff": "file:../../vendor/geekshacking-handoff-0.1.1.tgz",
-    "@geekshacking/login-link": "file:../../vendor/geekshacking-login-link-0.1.0.tgz",
+    "@geekshacking/handoff": "workspace:*",
+    "@geekshacking/login-link": "workspace:*",
     "@hono/node-server": "^2.1.6",
     "@hono/zod-validator": "^0.9.1",
     "drizzle-orm": "^0.45.4",
