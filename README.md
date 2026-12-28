@@ -4,7 +4,15 @@ Start one event with its own Event Service, web screens and database. GeekyKey h
 
 ## Start a new event
 
-Generate a repository from this template, clone your copy and open its root.
+Generate a repository from this template, clone your copy with
+`git clone --recurse-submodules <event-url>` and open its root.
+Run `bash scripts/shared.sh bootstrap` before setup and after pulling changes.
+It checks the packages gitlink against the reviewed commit in `.gitmodules`.
+If GitHub omitted the gitlink, the script stages it. Review `git diff --cached`,
+run the checks below and commit the restored pointer. CI and release jobs
+reject missing or mismatched pins. If the files disagree, compare both with
+the source template before making changes.
+
 Use Node 24 and pnpm 12.10.0. No database, Docker or GeekyKey account is
 needed for the first checks.
 
@@ -68,4 +76,19 @@ a database and the example GeekyKey link is a placeholder.
 - Select available modules in [the service entry point](apps/event-service/src/starter.ts). Check [the module definitions](apps/event-service/src/event-modules.ts) before enabling features.
 - Keep event artwork, sponsor catalogues and challenges in the event copy.
 
-This preview uses local archives of `@geekshacking/handoff` and `@geekshacking/login-link` in `vendor/`. Switch to exact registry versions and regenerate the lockfile after publication. Review the export and third-party notices before distribution.
+## Shared packages
+
+The [shared repository](https://github.com/GeeksHacking/geekykey-shared)
+provides `@geekshacking/handoff` and `@geekshacking/login-link` through
+`workspace:*`. Both packages use the same commit. To upgrade, check out the
+reviewed commit in `packages`, then run the following commands.
+
+```sh
+git config -f .gitmodules submodule.packages.pin "$(git -C packages rev-parse HEAD)"
+git add .gitmodules packages
+bash scripts/shared.sh
+pnpm install --lockfile-only
+```
+
+Repeat the fresh-copy checks and commit the lockfile with the pin.
+To roll back, revert the upgrade and rerun bootstrap and the frozen install.

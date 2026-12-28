@@ -1,0 +1,4 @@
+[submodule "packages"]
+	path = packages
+	url = https://github.com/GeeksHacking/geekykey-shared.git
+	pin = dcc23e9d6d84421d4057e35f7c64961b179e4604

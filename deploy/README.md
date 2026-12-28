@@ -5,6 +5,7 @@ pnpm version and Docker with a cached `node:24.23.0-slim` image.
 
 ## Local development
 
+Run `bash scripts/shared.sh bootstrap` before installation.
 Run `pnpm install --frozen-lockfile`, then `pnpm build` before `pnpm typecheck`.
 The first build generates the route tree. Run `pnpm test` for the starter tests.
 
