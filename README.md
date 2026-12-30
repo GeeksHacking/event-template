@@ -92,3 +92,43 @@ pnpm install --lockfile-only
 
 Repeat the fresh-copy checks and commit the lockfile with the pin.
 To roll back, revert the upgrade and rerun bootstrap and the frozen install.
+
+## Test memory grants locally
+
+The starter leaves draft GeekyKey §11.15 disabled. It supplies no memory policy,
+delivery schedule or reconciliation endpoint. Registration and QR fallback
+cannot enqueue grants. Keep the feature off until both peers opt in, the
+release is published and the owners approve qualifying actions, reader proof,
+offline reconciliation, retention and recovery after deletion.
+
+For an isolated test, use a disposable local TiDB server with a passwordless
+root login on loopback. The test creates and drops a random database and
+uses a fake GeekyKey peer with no claims service. Substitute the local port.
+
+```sh
+MEMORY_TEST_TIDB_PORT=4000 pnpm --dir apps/event-service test memory-outbox
+```
+
+An event can inject a [memory policy](apps/event-service/src/event/memory-outbox.ts)
+through `createApp` dependencies. Match the event and environment to the
+credential. Return a grant only for an approved game action and return
+`null` otherwise. The authenticated handoff supplies an opaque reference
+to GeekyKey's verified Portal issuer and subject at interaction time.
+Treat it as private. A timestamp or current user ID cannot replace it.
+
+A separate scheduled worker can call `deliverNextMemory` with the same
+scope, trusted HTTPS origin and Event Service key until it returns false
+or the job reaches its time budget. Never wait for delivery in a station
+request. A crashed worker's lease expires after 30 seconds. Preserve the
+outbox across participant resets so accepted operations retain their IDs.
+Use a separate disposable database for trial runs.
+
+- Use `reconcileMemory` once for an unverified tap, only with GeekyKey
+  evidence for the original interaction, or pass `null` to reject it.
+- An inactive award retries automatically with the same evidence and operation
+  ID. Backoff starts at 15 seconds and caps at 1,024 seconds. Only GeekyKey
+  can confirm that the original owner's activation has committed. A different
+  account's receipt cannot release the award.
+- Investigate held failures privately. Never replace an operation ID or
+  evidence to force a retry. Keep delivery paused after a restore until
+  GeekyKey confirms deletion and replay safeguards.

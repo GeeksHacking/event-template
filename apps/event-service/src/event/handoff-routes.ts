@@ -1,3 +1,4 @@
+import type { MemoryPolicy } from "./memory-outbox.ts";
 import {
   wakeRequest,
   heartbeatsRequest,
@@ -5,6 +6,8 @@ import {
   meetingsRequest,
   type StationsAnswer,
   tapsRequest,
+  memoryTapsRequest,
+  type MemoryTapsRequest,
 } from "@geekshacking/handoff";
 import { eq, isNull } from "drizzle-orm";
 import { Hono } from "hono";
@@ -31,6 +34,7 @@ import { TapPipeline, UnknownStation } from "./tap-pipeline.ts";
  * Service this event takes no meetings (11.10).
  */
 export function handoffRoutes({
+  memories,
   avatars,
   kindOf,
   key,
@@ -39,6 +43,7 @@ export function handoffRoutes({
   answers,
   now = () => new Date(),
 }: {
+  memories?: MemoryPolicy;
   avatars: boolean;
   kindOf: (ref?: string, legacy?: string | null) => string | null | undefined;
   key: string;
@@ -70,12 +75,13 @@ export function handoffRoutes({
         }),
       } satisfies StationsAnswer);
     })
-    .post("/taps", jsonBody(tapsRequest), async (c) => {
+    .post("/taps", jsonBody(memories ? memoryTapsRequest : tapsRequest), async (c) => {
       // The hand-off: a station's taps, each by a token's owner, as users (11.2).
-      const { station_id, taps } = c.req.valid("json");
+      const { station_id, taps }: MemoryTapsRequest = c.req.valid("json");
       const { db, config } = c.var;
 
       const pipeline = new TapPipeline(db, {
+        memories,
         cooldownSeconds: config.tapCooldownSeconds,
         games,
         now,
@@ -85,6 +91,7 @@ export function handoffRoutes({
         results = await pipeline.ingest(
           station_id,
           taps.map((tap) => ({
+            evidenceRef: tap.evidence_ref,
             clientTapId: tap.client_tap_id,
             userId: tap.user_id,
             tappedAt: tap.tapped_at,

@@ -1,3 +1,4 @@
+import type { MemoryPolicy } from "./event/memory-outbox.ts";
 import { readModules } from "./event/module-settings.ts";
 import { configureEvent, type EventDefinition, type EventModule } from "./event-modules.ts";
 import { isHintHuntGame } from "./event/hint-hunt.ts";
@@ -33,6 +34,7 @@ export type AppEnv = {
 
 /** What the Event Service reaches outside itself, other than its database. */
 export interface AppDeps {
+  memories?: MemoryPolicy;
   definition?: EventDefinition;
   modules?: readonly EventModule[];
   /** The HTTP call to the GeekyKey Service for station messages. Tests fake it. */
@@ -155,6 +157,7 @@ export function createApp(config: Config, db: Db, deps: AppDeps = configureEvent
     app.route(
       "/geekykey/v1",
       handoffRoutes({
+        memories: deps.memories,
         kindOf,
         avatars: modules?.includes("avatars") ?? true,
         key: config.eventServiceKey,
