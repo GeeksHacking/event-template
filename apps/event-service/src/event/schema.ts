@@ -293,3 +293,36 @@ export type Station = typeof stations.$inferSelect;
 export type PassportStation = typeof passportStations.$inferSelect;
 export type Tap = typeof taps.$inferSelect;
 export type NewTap = typeof taps.$inferInsert;
+
+// One database per event. Keep the credential scope explicit across restores.
+export const memoryOutbox = mysqlTable(
+  "memory_outbox",
+  {
+    operationId: varchar("operation_id", { length: 36 }).primaryKey(),
+    environment: varchar("environment", { length: 64 }).notNull(),
+    eventId: varchar("event_id", { length: 64 }).notNull(),
+    releaseId: varchar("release_id", { length: 64 }).notNull(),
+    stationId: stationId("station_id").notNull(),
+    clientTapId: varchar("client_tap_id", { length: 128 }).notNull(),
+    evidenceRef: varchar("evidence_ref", { length: 128 }),
+    grant: json("grant")
+      .$type<import("@geekshacking/handoff").MemoryGrantRequest["grant"]>()
+      .notNull(),
+    state: mysqlEnum("state", [
+      "unverified",
+      "pending",
+      "inactive",
+      "delivered",
+      "held",
+      "rejected",
+    ]).notNull(),
+    attempts: int("attempts").notNull().default(0),
+    dueAt: isoTimestamp("due_at").notNull(),
+    receiptId: varchar("receipt_id", { length: 36 }),
+  },
+  (t) => [
+    uniqueIndex("memory_tap").on(t.environment, t.eventId, t.stationId, t.clientTapId),
+    uniqueIndex("memory_evidence").on(t.environment, t.eventId, t.evidenceRef),
+    index("memory_due").on(t.environment, t.eventId, t.state, t.dueAt),
+  ],
+);

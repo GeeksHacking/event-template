@@ -1,3 +1,4 @@
+import { enqueueMemories, type MemoryPolicy } from "./memory-outbox.ts";
 import { and, between, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "../db/pool.ts";
 import { log } from "../lib/log.ts";
@@ -28,6 +29,7 @@ export type StoredTapStatus = (typeof STORED_TAP_STATUSES)[number];
 export type TapResultStatus = StoredTapStatus | "duplicate";
 
 export interface IncomingTap {
+  evidenceRef?: string;
   /** Station-generated ID that makes retries idempotent. Unique per station. */
   clientTapId: string;
   /** The token's owner. A tap by a token nobody owns never gets this far. */
@@ -47,6 +49,7 @@ export interface TapResult {
 }
 
 export interface TapPipelineOptions {
+  memories?: MemoryPolicy;
   cooldownSeconds: number;
   /** The games this event runs, from its settings (src/event-modules.ts). */
   games: readonly GameOnStations[];
@@ -83,6 +86,7 @@ interface PendingTap extends GameTap {
  * It sees only users, never a token.
  */
 export class TapPipeline {
+  #memories?: MemoryPolicy;
   #db: Db;
   #cooldownMs: number;
   #games: readonly GameOnStations[];
@@ -90,6 +94,7 @@ export class TapPipeline {
 
   constructor(db: Db, options: TapPipelineOptions) {
     this.#db = db;
+    this.#memories = options.memories;
     this.#cooldownMs = options.cooldownSeconds * 1000;
     this.#games = options.games;
     this.#now = options.now ?? (() => new Date());
@@ -207,6 +212,26 @@ export class TapPipeline {
         .onDuplicateKeyUpdate({
           set: { id: sql`id` },
         });
+
+      if (source === "nfc" && this.#memories) {
+        await enqueueMemories(
+          tx,
+          this.#memories,
+          pending.flatMap((p) =>
+            p.status === "accepted" && p.game !== null
+              ? [
+                  {
+                    stationId,
+                    game: p.game,
+                    clientTapId: p.clientTapId,
+                    evidenceRef: incoming[p.index]!.evidenceRef,
+                  },
+                ]
+              : [],
+          ),
+          receivedAt,
+        );
+      }
 
       // 4. For a station's taps, its own game words what the station shows. Not for the QR
       //    fallback's, which no station shows.
