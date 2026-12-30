@@ -125,8 +125,10 @@ Use a separate disposable database for trial runs.
 
 - Use `reconcileMemory` once for an unverified tap, only with GeekyKey
   evidence for the original interaction, or pass `null` to reject it.
-- For an inactive award, verify both references belong to the same account
-  in GeekyKey before calling `resumeAward` with its activation operation.
+- An inactive award retries automatically with the same evidence and operation
+  ID. Backoff starts at 15 seconds and caps at 1,024 seconds. Only GeekyKey
+  can confirm that the original owner's activation has committed. A different
+  account's receipt cannot release the award.
 - Investigate held failures privately. Never replace an operation ID or
   evidence to force a retry. Keep delivery paused after a restore until
   GeekyKey confirms deletion and replay safeguards.

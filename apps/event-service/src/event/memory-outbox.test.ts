@@ -10,7 +10,6 @@ import {
   deliverNextMemory,
   enqueueMemories,
   reconcileMemory,
-  resumeAward,
   type MemoryPolicy,
 } from "./memory-outbox.ts";
 import { memoryOutbox, stations, taps, users } from "./schema.ts";
@@ -242,31 +241,77 @@ test.skipIf(!port)(
       time += 1000;
       await deliverNextMemory(db, peer); // Wrong operation echoed.
       expect((await rows()).map((r) => r.state).sort()).toEqual(["delivered", "held", "rejected"]);
-      await post("two", [{ ...tap, client_tap_id: "award", evidence_ref: "E".repeat(32) }]);
-      await deliverNextMemory(db, {
+      // Alice already has a receipt. Bob's award still needs Bob's activation.
+      const awardTap = {
+        ...tap,
+        user_id: "bob",
+        client_tap_id: "award",
+        evidence_ref: "E".repeat(32),
+      };
+      const activation = { ...awardTap, client_tap_id: "activate", evidence_ref: "F".repeat(32) };
+      await post("two", [awardTap]);
+      const awardBodies: string[] = [];
+      let activated = false;
+      const bobPeer = {
         ...peer,
-        send: async () => Response.json({ error: "collection_inactive" }, { status: 409 }),
-      });
+        send: async (_url: Parameters<typeof fetch>[0], init?: RequestInit) => {
+          const body = String(init?.body);
+          const grant = JSON.parse(body);
+          if (grant.evidence_ref === activation.evidence_ref && grant.grant.type === "activate")
+            activated = true;
+          else {
+            awardBodies.push(body);
+            if (!activated) return Response.json({ error: "collection_inactive" }, { status: 409 });
+          }
+          return Response.json({
+            version: 1,
+            event_id: scope.eventId,
+            release_id: "first",
+            operation_id: grant.operation_id,
+            receipt_id: randomUUID(),
+          });
+        },
+      };
+      await deliverNextMemory(db, bobPeer);
       const award = (await rows()).find((r) => r.state === "inactive")!;
-      expect(await resumeAward(db, scope, award.operationId, award.operationId)).toBe(false);
-      expect(await resumeAward(db, scope, award.operationId, original.operationId)).toBe(true);
+      expect(award.evidenceRef).toBe(awardTap.evidence_ref);
+      await post("two", [{ ...awardTap, user_id: "alice", evidence_ref: "G".repeat(32) }]);
+      time += 14999;
+      expect(await deliverNextMemory(db, bobPeer)).toBe(false);
+      time += 1;
+      await deliverNextMemory(db, bobPeer);
+      expect((await rows()).find((r) => r.operationId === award.operationId)?.state).toBe(
+        "inactive",
+      );
+      await post("two", [activation]);
+      await deliverNextMemory(db, bobPeer);
+      expect((await rows()).find((r) => r.clientTapId === "activate")?.state).toBe("delivered");
+      time += 15000;
+      await deliverNextMemory(db, bobPeer);
+      expect(awardBodies).toEqual([awardBodies[0], awardBodies[0], awardBodies[0]]);
+      expect((await rows()).find((r) => r.operationId === award.operationId)).toMatchObject({
+        state: "delivered",
+        attempts: 3,
+      });
+      await post("one", [{ ...awardTap, evidence_ref: "H".repeat(32) }]);
+      const other = (await rows()).find((r) => r.stationId === "one" && r.clientTapId === "award")!;
       time += 60000;
       await deliverNextMemory(db, {
         ...peer,
         send: async () => new Response(null, { status: 503 }),
       });
-      expect((await rows()).find((r) => r.operationId === award.operationId)).toMatchObject({
+      expect((await rows()).find((r) => r.operationId === other.operationId)).toMatchObject({
         state: "pending",
-        attempts: 2,
+        attempts: 1,
       });
       time += 5000;
       await deliverNextMemory(db, {
         ...peer,
         send: async () => new Response(null, { status: 403 }),
       });
-      expect((await rows()).find((r) => r.operationId === award.operationId)).toMatchObject({
+      expect((await rows()).find((r) => r.operationId === other.operationId)).toMatchObject({
         state: "held",
-        attempts: 3,
+        attempts: 2,
       });
     } finally {
       await pool.end();

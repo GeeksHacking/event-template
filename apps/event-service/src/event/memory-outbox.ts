@@ -5,7 +5,7 @@ import {
   memoryGrantReceiptMatching,
   type MemoryGrantRequest,
 } from "@geekshacking/handoff";
-import { and, eq, lte } from "drizzle-orm";
+import { and, eq, inArray, lte } from "drizzle-orm";
 import type { Db } from "../db/pool.ts";
 import type { Tx } from "./games.ts";
 import { memoryOutbox as queue } from "./schema.ts";
@@ -93,8 +93,8 @@ interface Delivery extends Scope {
 
 type Result =
   | { state: "delivered"; receiptId: string }
-  | { state: "held" | "inactive" }
-  | { state: "pending"; dueAt: string };
+  | { state: "held" }
+  | { state: "pending" | "inactive"; dueAt: string };
 
 async function deliver(
   row: typeof queue.$inferSelect,
@@ -115,8 +115,8 @@ async function deliver(
   if (endpoint.protocol !== "https:" || endpoint.username || endpoint.password || !peer.key) {
     return { state: "held" };
   }
-  const retry = (minimum = 0): Result => ({
-    state: "pending",
+  const retry = (minimum = 0, state: "pending" | "inactive" = "pending"): Result => ({
+    state,
     dueAt: new Date(
       now().getTime() + 1000 * Math.max(minimum, 2 ** Math.min(row.attempts, 10)),
     ).toISOString(),
@@ -141,8 +141,11 @@ async function deliver(
         typeof body === "object" &&
         "error" in body &&
         body.error === "collection_inactive"
-      )
-        return { state: "inactive" };
+      ) {
+        // Opaque evidence cannot be correlated locally. Only GeekyKey can
+        // confirm activation for this award's original owner on retry.
+        return retry(15, "inactive");
+      }
     }
     if (response.status !== 200) return { state: "held" };
     const receipt = memoryGrantReceiptMatching(request).safeParse(await response.json());
@@ -163,7 +166,13 @@ export async function deliverNextMemory(db: Db, peer: Delivery) {
     const [next] = await tx
       .select()
       .from(queue)
-      .where(and(scoped(peer), eq(queue.state, "pending"), lte(queue.dueAt, time.toISOString())))
+      .where(
+        and(
+          scoped(peer),
+          inArray(queue.state, ["pending", "inactive"]),
+          lte(queue.dueAt, time.toISOString()),
+        ),
+      )
       .orderBy(queue.dueAt, queue.operationId)
       .limit(1)
       .for("update");
@@ -184,30 +193,8 @@ export async function deliverNextMemory(db: Db, peer: Delivery) {
       and(
         eq(queue.operationId, row.operationId),
         eq(queue.attempts, row.attempts + 1),
-        eq(queue.state, "pending"),
+        eq(queue.state, row.state),
       ),
     );
   return true;
-}
-
-// Only a trusted reconciler can establish that two opaque references
-// belong to the same account. Check the activation receipt before resuming.
-export async function resumeAward(db: Db, scope: Scope, awardId: string, activationId: string) {
-  const [activation] = await db
-    .select()
-    .from(queue)
-    .where(and(scoped(scope), eq(queue.operationId, activationId), eq(queue.state, "delivered")));
-  if (!activation?.receiptId || activation.grant.type !== "activate") return false;
-  const [result] = await db
-    .update(queue)
-    .set({ state: "pending", dueAt: new Date().toISOString() })
-    .where(
-      and(
-        scoped(scope),
-        eq(queue.operationId, awardId),
-        eq(queue.releaseId, activation.releaseId),
-        eq(queue.state, "inactive"),
-      ),
-    );
-  return result.affectedRows === 1;
 }
